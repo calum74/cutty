@@ -6,6 +6,8 @@ Selected button put cursor on the end of the widget.
 
 Next sample:
 - Concurrent work in thread
+- Make the "read" time out?
+
 - Progress bar with timer widget
 
 - Themes properly

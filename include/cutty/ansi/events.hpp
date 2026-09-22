@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <chrono>
+#include <stop_token>
 
 namespace cutty::ansi
 {
@@ -116,6 +117,6 @@ struct event_return
     std::chrono::milliseconds timeout;
 };
 
-void run(const std::function<event_return(event)>&fn, std::chrono::milliseconds timeout = {});
+void run(const std::function<event_return(event)>&fn, std::chrono::milliseconds timeout = {}, std::stop_token = {}, int wakeup_fd = -1);
 
 }

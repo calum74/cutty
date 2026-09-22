@@ -39,7 +39,7 @@ class RawEventsSetup
 };
 } // namespace
 
-void ancy::run(const std::function<event_return(event)> &fn, std::chrono::milliseconds timeout)
+void ancy::run(const std::function<event_return(event)> &fn, std::chrono::milliseconds timeout, std::stop_token stop_token, int wakeup_fd)
 {
     RawEventsSetup setup(std::cout);
 
@@ -80,20 +80,33 @@ void ancy::run(const std::function<event_return(event)> &fn, std::chrono::millis
 
     auto read_with_timeout = [&] -> int
     {
-        if (timeout.count()>0)
+        pollfd poll_fds[2] = {
+            {.fd = STDIN_FILENO, .events = POLLIN},
+            {.fd = wakeup_fd, .events = POLLIN}
+        };
+
+        while (true)
         {
-            struct pollfd pfd = {
-                .fd = STDIN_FILENO,
-                .events = POLLIN
-            };
+            auto count = wakeup_fd == -1 ? 1 : 2;
+            int r = poll(poll_fds, count, timeout.count() > 0 ? timeout.count() : -1);
 
-            int r = poll(&pfd, 1, timeout.count());
-
-            if (r == 0) {
-                // timed out
+            if (r == 0)
+            {
                 c = 0;
                 return true;
-            }    
+            }
+
+            if (wakeup_fd != -1 && (poll_fds[1].revents & POLLIN))
+            {
+                char wakeup;
+                while (read(wakeup_fd, &wakeup, 1) == 1) {}
+                if (stop_token.stop_requested())
+                    return false;
+                continue;
+            }
+
+            if (poll_fds[0].revents & POLLIN)
+                break;
         }
 
         return read(STDIN_FILENO, &c, 1)==1;

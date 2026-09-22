@@ -69,6 +69,8 @@ class window : public writer, public widget
 
     std::function<void()> quit_action();
 
+    void sleep_for(std::chrono::milliseconds);
+
   private:
     class impl;
     std::unique_ptr<impl> m_impl;

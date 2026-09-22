@@ -4,6 +4,11 @@
 
 #include <algorithm>
 #include <vector>
+#include <mutex>
+#include <stop_token>
+#include <condition_variable>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace ancy = cutty::ansi;
 
@@ -24,7 +29,6 @@ public:
     std::vector<viewport_character> m_data;
     std::vector<int> m_dirty_list;
     std::vector<widget *> m_children;
-    bool m_quit;
     bool m_alt_screen;
 
     bool m_show_cursor;
@@ -32,6 +36,26 @@ public:
     widget *m_focus = 0;
 
     std::chrono::milliseconds m_timer {0};
+
+    std::mutex m_mutex;
+    std::condition_variable_any m_stop_cond;
+    std::stop_source m_quit;
+    int m_wakeup[2] = {-1, -1};
+
+    void wakeup()
+    {
+        const char value = 1;
+        if (m_wakeup[1] != -1)
+            write(m_wakeup[1], &value, 1);
+    }
+
+    ~impl()
+    {
+        if (m_wakeup[0] != -1)
+            close(m_wakeup[0]);
+        if (m_wakeup[1] != -1)
+            close(m_wakeup[1]);
+    }
 };
 
 ancy::window::window(size s, std::ostream &os) : m_impl(std::make_unique<impl>(s, os))
@@ -41,6 +65,9 @@ ancy::window::window(size s, std::ostream &os) : m_impl(std::make_unique<impl>(s
 ancy::window::impl::impl(size s, std::ostream &os)
     : m_underlying(os), m_dimensions(s), m_data(s.w * s.h), m_alt_screen(false), m_show_cursor(false)
 {
+    pipe(m_wakeup);
+    fcntl(m_wakeup[0], F_SETFL, O_NONBLOCK);
+    fcntl(m_wakeup[1], F_SETFL, O_NONBLOCK);
     m_dirty_list.reserve(m_data.size());
     for (int i = 0; i < s.h; i++)
     {
@@ -56,6 +83,9 @@ ancy::window::impl::impl()
     : m_underlying(std::cout), m_dimensions(get_terminal_size()), m_data(m_dimensions.w * m_dimensions.h),
       m_alt_screen(true)
 {
+    pipe(m_wakeup);
+    fcntl(m_wakeup[0], F_SETFL, O_NONBLOCK);
+    fcntl(m_wakeup[1], F_SETFL, O_NONBLOCK);
     // TODO: Tidy up ostream and the rest
     alternate_screen_on(std::cout);
     wrap_off(std::cout);
@@ -114,6 +144,7 @@ void ancy::window::flush()
 
     m_impl->m_underlying.flush();
     m_impl->m_dirty_list.clear();
+    m_impl->wakeup();
 }
 
 void ancy::window::put(const character &ch, position p)
@@ -235,8 +266,6 @@ void ancy::window::run()
         }
     }
 
-
-    m_impl->m_quit = false;
     flush();
     auto mouse_offset = current_position();
     ansi::run([this, mouse_offset](const event &e) {
@@ -265,8 +294,8 @@ void ancy::window::run()
             on_timer();
         }
         flush();
-        return event_return { m_impl->m_quit, m_impl->m_timer };
-    }, m_impl->m_timer);
+        return event_return { has_quit(), m_impl->m_timer };
+    }, m_impl->m_timer, m_impl->m_quit.get_token(), m_impl->m_wakeup[0]);
 }
 
 void ancy::window::key_press(char32_t ch)
@@ -329,7 +358,8 @@ void ancy::window::mouse_scroll(position p, mouse_flags f)
 
 void ancy::window::quit()
 {
-    m_impl->m_quit = true;
+    m_impl->m_quit.request_stop();
+    m_impl->wakeup();
 }
 
 std::function<void()> ancy::window::quit_action()
@@ -458,4 +488,14 @@ void ancy::window::on_timer()
     {
         i->on_timer();
     }
+}
+
+bool ancy::window::has_quit() const
+{
+    return m_impl->m_quit.get_token().stop_requested();
+}
+
+void ancy::window::sleep_for(std::chrono::milliseconds ms)
+{
+    m_impl->m_stop_cond.wait_for(m_impl->m_mutex, m_impl->m_quit.get_token(), ms, [] { return false; });
 }
