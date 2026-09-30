@@ -3,6 +3,9 @@
 "space bar" also selects buttons
 Selected button can show >< markers when selected
 Selected button put cursor on the end of the widget.
+ASCII/black+white theme
+
+Interrupting the event loop or timing out should not spew shit.
 
 Next sample:
 - Concurrent work in thread

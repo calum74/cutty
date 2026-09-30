@@ -37,7 +37,7 @@ int main()
     {
         while(!window.has_quit())
         {
-            window.sleep_for(std::chrono::milliseconds(100));
+            window.sleep_for(std::chrono::milliseconds(10));
             text_number.set_text(std::format("Processed {} items", ++progress));
             progress_bar.set_progress(progress, 1000);
             window.flush();
