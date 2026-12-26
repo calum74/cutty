@@ -9,6 +9,16 @@ namespace cutty::ansi
 // Returns the size of the terminal
 size get_terminal_size();
 
+// Returns the height of a character divided by its width, or `fallback` if the
+// terminal doesn't report it.
+double get_cell_aspect(double fallback = 2.0);
+
+// Prepares std::cout for ANSI sequences and UTF-8. This is needed on Windows, and is
+// called automatically by raw_writer and window.
+void enable_ansi_output();
+
+// Asks the terminal for the position of the cursor, where the top left is {1,1}.
+// Returns {0,0} if there is no reply. The terminal must be in raw mode.
 position read_position(std::ostream &os, std::istream &is);
 
 // Basic control sequences
@@ -24,6 +34,7 @@ void right(int n, std::ostream &);
 void move_to_absolute(position, std::ostream &);
 void move_to_column(int x, std::ostream &);
 void home(std::ostream&);
+void clear_screen(std::ostream &);
 
 void wrap_off(std::ostream &);
 void wrap_on(std::ostream &);

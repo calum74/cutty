@@ -9,6 +9,7 @@
 #include "ansi/style.hpp"
 #include "ansi/character.hpp"
 #include "ansi/raw.hpp"
+#include "ansi/unicode.hpp"
 #include "ansi/writer.hpp"
 #include "ansi/bitmap.hpp"
 #include "ansi/window.hpp"

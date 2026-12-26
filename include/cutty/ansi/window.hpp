@@ -41,6 +41,8 @@ class window : public writer, public widget
 
     writer &get_writer() override;
 
+    // Runs the event loop until quit() is called, or the user presses ^C.
+    // After this, has_quit() is true and the event loop can't be run again.
     void run();
 
     void add_child(widget &w) override;
@@ -58,6 +60,10 @@ class window : public writer, public widget
     void set_timer(std::chrono::milliseconds ms) override;
     void on_timer() override;
 
+    // A full screen window takes the new size, keeping its contents where possible.
+    // Then notifies the widgets.
+    void on_resize(size new_size) override;
+
     void set_focus(widget &child) override;
     void next_focus() override;
     void prev_focus() override;
@@ -69,7 +75,12 @@ class window : public writer, public widget
 
     std::function<void()> quit_action();
 
+    // Sleeps, but returns early if the window quits
     void sleep_for(std::chrono::milliseconds);
+
+    // Runs a function on the event loop, then redraws. This, quit(), has_quit() and
+    // sleep_for() are the only functions that can be called from another thread.
+    void post(std::function<void()> fn);
 
   private:
     class impl;

@@ -11,6 +11,7 @@ struct position
 struct size
 {
     int w = 0, h = 0;
+    friend bool operator==(size, size) = default;
 };
 
 position operator+(position p1, position p2);
@@ -22,7 +23,7 @@ struct rectangle
     ansi::size size;
 };
 
-struct colour;
+class colour;
 class writer;
 struct character;
 struct style;

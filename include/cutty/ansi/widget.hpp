@@ -40,6 +40,9 @@ class widget
     virtual void set_timer(std::chrono::milliseconds);
     virtual void on_timer();
 
+    // The window has changed size. Redraw or move the widget as needed.
+    virtual void on_resize(size window_size);
+
   protected:
     widget *m_parent;
     position m_position;

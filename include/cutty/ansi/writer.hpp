@@ -95,6 +95,9 @@ class raw_writer : public writer
 
     void show_cursor() override;
 
+    // Clears the whole screen, and makes the top left the initial position
+    void clear_screen();
+
   private:
     std::ostream &os;
 

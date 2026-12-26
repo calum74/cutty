@@ -2,10 +2,6 @@
 
 #include <iostream>
 
-#include <sys/ioctl.h>
-#include <termios.h>
-#include <unistd.h>
-
 namespace ancy = cutty::ansi;
 
 void ancy::change_style(const style &old_style, const style &new_style, std::ostream &os)
@@ -89,7 +85,10 @@ void ancy::change_style(const style &old_style, const style &new_style, std::ost
         }
     }
 
-    sgr_finish(os);
+    if (output)
+    {
+        sgr_finish(os);
+    }
 }
 
 void ancy::start_of_line(std::ostream &os)
@@ -154,6 +153,11 @@ void ancy::move_to_column(int x, std::ostream &os)
 void ancy::home(std::ostream &os)
 {
     os << "\x1b[H";
+}
+
+void ancy::clear_screen(std::ostream &os)
+{
+    os << "\x1b[2J";
 }
 
 
@@ -246,55 +250,6 @@ void ancy::alternate_screen_on(std::ostream &os)
 void ancy::alternate_screen_off(std::ostream &os)
 {
     os << "\x1b[?1049l";
-}
-
-ancy::size ancy::get_terminal_size()
-{
-    winsize ws{};
-
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == -1)
-        throw std::runtime_error("Failed to get terminal size");
-
-    return {static_cast<int>(ws.ws_col), static_cast<int>(ws.ws_row)};
-}
-
-ancy::position ancy::read_position(std::ostream &os, std::istream &is)
-{
-    std::cout << std::flush << "\x1b[6n" << std::flush;
-    // Response:
-    // ESC [ row ; column R
-
-    char c;
-    int n = 0;
-    int row = 0;
-    std::string debug;
-    while (read(STDIN_FILENO, &c, 1) == 1)  // TODO: Use `is`
-    {
-        debug += c;
-        if (std::isdigit(c))
-        {
-            n = n * 10 + c - '0';
-        }
-        else if (c == ';')
-        {
-            row = n;
-            n = 0;
-        }
-        else if (c == 'R')
-        {
-            return {n, row};
-        }
-        else if (c == 27 || c == '[')
-        {
-            // ok
-        }
-        else
-        {
-            // Failure
-            return {0, 0};
-        }
-    }
-    return {0, 0};
 }
 
 ancy::position ancy::operator-(position lhs, position rhs)

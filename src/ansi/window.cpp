@@ -1,5 +1,6 @@
 #include <cutty/ansi/events.hpp>
 #include <cutty/ansi/raw.hpp>
+#include <cutty/ansi/unicode.hpp>
 #include <cutty/ansi/window.hpp>
 
 #include <algorithm>
@@ -7,8 +8,6 @@
 #include <mutex>
 #include <stop_token>
 #include <condition_variable>
-#include <fcntl.h>
-#include <unistd.h>
 
 namespace ancy = cutty::ansi;
 
@@ -37,25 +36,13 @@ public:
 
     std::chrono::milliseconds m_timer {0};
 
-    std::mutex m_mutex;
+    std::mutex m_mutex; // Protects m_posted
     std::condition_variable_any m_stop_cond;
     std::stop_source m_quit;
-    int m_wakeup[2] = {-1, -1};
+    waker m_waker;
+    std::vector<std::function<void()>> m_posted;
 
-    void wakeup()
-    {
-        const char value = 1;
-        if (m_wakeup[1] != -1)
-            write(m_wakeup[1], &value, 1);
-    }
-
-    ~impl()
-    {
-        if (m_wakeup[0] != -1)
-            close(m_wakeup[0]);
-        if (m_wakeup[1] != -1)
-            close(m_wakeup[1]);
-    }
+    void run_posted();
 };
 
 ancy::window::window(size s, std::ostream &os) : m_impl(std::make_unique<impl>(s, os))
@@ -65,9 +52,6 @@ ancy::window::window(size s, std::ostream &os) : m_impl(std::make_unique<impl>(s
 ancy::window::impl::impl(size s, std::ostream &os)
     : m_underlying(os), m_dimensions(s), m_data(s.w * s.h), m_alt_screen(false), m_show_cursor(false)
 {
-    pipe(m_wakeup);
-    fcntl(m_wakeup[0], F_SETFL, O_NONBLOCK);
-    fcntl(m_wakeup[1], F_SETFL, O_NONBLOCK);
     m_dirty_list.reserve(m_data.size());
     for (int i = 0; i < s.h; i++)
     {
@@ -81,20 +65,15 @@ ancy::window::window() : m_impl(std::make_unique<impl>())
 
 ancy::window::impl::impl()
     : m_underlying(std::cout), m_dimensions(get_terminal_size()), m_data(m_dimensions.w * m_dimensions.h),
-      m_alt_screen(true)
+      m_alt_screen(true), m_show_cursor(false)
 {
-    pipe(m_wakeup);
-    fcntl(m_wakeup[0], F_SETFL, O_NONBLOCK);
-    fcntl(m_wakeup[1], F_SETFL, O_NONBLOCK);
     // TODO: Tidy up ostream and the rest
     alternate_screen_on(std::cout);
     wrap_off(std::cout);
 
-    // m_underlying.go_to({0,0});
-    // m_underlying.text("X");
-    // m_underlying.go_to({1,1});
-    // m_underlying.text("Y");
-    // flush();
+    // The cursor doesn't move when switching screens
+    m_underlying.clear_screen();
+    m_underlying.hide_cursor();
 }
 
 ancy::window::~window()
@@ -144,7 +123,6 @@ void ancy::window::flush()
 
     m_impl->m_underlying.flush();
     m_impl->m_dirty_list.clear();
-    m_impl->wakeup();
 }
 
 void ancy::window::put(const character &ch, position p)
@@ -193,9 +171,9 @@ void ancy::window::text(std::string_view sv)
 void ancy::window::text(const style &s, std::string_view sv)
 {
     character ch{.style = s};
-    for (auto c : sv)
+    while (!sv.empty())
     {
-        ch.ch = c;
+        ch.ch = read_utf8(sv);
         put(ch);
     }
 }
@@ -293,16 +271,29 @@ void ancy::window::run()
         {
             on_timer();
         }
+        else if (e.is_resize())
+        {
+            on_resize({e.x, e.y});
+        }
+        else if (e.is_wakeup())
+        {
+            m_impl->run_posted();
+        }
         flush();
         return event_return { has_quit(), m_impl->m_timer };
-    }, m_impl->m_timer, m_impl->m_quit.get_token(), m_impl->m_wakeup[0]);
+    }, m_impl->m_timer, m_impl->m_quit.get_token(), &m_impl->m_waker,
+        // A full screen window knows where the cursor is
+        m_impl->m_alt_screen ? std::optional(mouse_offset + position{1, 1}) : std::nullopt);
+
+    // The user can also exit using ^C, so tell any other threads to finish
+    m_impl->m_quit.request_stop();
 }
 
 void ancy::window::key_press(char32_t ch)
 {
     if (m_impl->m_focus)
     {
-        if(ch == UP)
+        if(ch == UP || ch == BACK_TAB)
         {
             prev_focus();
         }
@@ -359,7 +350,7 @@ void ancy::window::mouse_scroll(position p, mouse_flags f)
 void ancy::window::quit()
 {
     m_impl->m_quit.request_stop();
-    m_impl->wakeup();
+    m_impl->m_waker.notify();
 }
 
 std::function<void()> ancy::window::quit_action()
@@ -497,5 +488,57 @@ bool ancy::window::has_quit() const
 
 void ancy::window::sleep_for(std::chrono::milliseconds ms)
 {
-    m_impl->m_stop_cond.wait_for(m_impl->m_mutex, m_impl->m_quit.get_token(), ms, [] { return false; });
+    std::unique_lock lock(m_impl->m_mutex);
+    m_impl->m_stop_cond.wait_for(lock, m_impl->m_quit.get_token(), ms, [] { return false; });
+}
+
+void ancy::window::post(std::function<void()> fn)
+{
+    {
+        std::lock_guard lock(m_impl->m_mutex);
+        m_impl->m_posted.push_back(std::move(fn));
+    }
+    m_impl->m_waker.notify();
+}
+
+void ancy::window::impl::run_posted()
+{
+    // Functions can call post(), so don't hold the lock
+    std::vector<std::function<void()>> functions;
+    {
+        std::lock_guard lock(m_mutex);
+        functions.swap(m_posted);
+    }
+    for (auto &fn : functions)
+    {
+        fn();
+    }
+}
+
+void ancy::window::on_resize(size new_size)
+{
+    if (m_impl->m_alt_screen)
+    {
+        auto old_size = m_impl->m_dimensions;
+        auto old_data = std::move(m_impl->m_data);
+
+        m_impl->m_dimensions = new_size;
+        m_impl->m_data.assign(new_size.w * new_size.h, {});
+        m_impl->m_dirty_list.clear();
+
+        // Terminals can move the existing text, so start again
+        m_impl->m_underlying.clear_screen();
+        for (int y = 0; y < std::min(old_size.h, new_size.h); ++y)
+        {
+            for (int x = 0; x < std::min(old_size.w, new_size.w); ++x)
+            {
+                put(old_data[x + y * old_size.w], position{x, y});
+            }
+        }
+    }
+
+    for (auto *child : m_impl->m_children)
+    {
+        child->on_resize(new_size);
+    }
 }

@@ -76,7 +76,7 @@ void ancy::text_input::key_press(char32_t key)
     {
         m_parent->next_focus();
     }
-    else if (key < 127)
+    else if (key >= ' ' && key < 127)
     {
         m_text += key;
         on_changed();

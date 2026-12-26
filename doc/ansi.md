@@ -117,4 +117,73 @@ The window API allows you to create a text area on the screen for writing charac
 
 Characters drawn outside of the window are are clipped.
 
+A default-constructed `window` is full screen. It uses the alternate screen, hides the cursor, and restores the terminal when it is destroyed.
 
+## Events
+
+`window::run()` runs the event loop, and sends events to the widgets. Override these functions in a `widget`, or use the ready-made widgets `key_command`, `move_command`, `scroll_command`, `resize_command` and `timer`.
+
+| Function | Called when |
+|----------|-------------|
+| `key_press(key)` | A key is pressed. This is a Unicode character, or a value from `key` such as `UP` or `PAGE_DOWN`. |
+| `mouse_click(pos, flags)`, `mouse_release(pos, flags)` | `flags.button` is 0 (left), 1 (middle) or 2 (right) |
+| `mouse_move(pos, flags)` | `flags.button` is the button being dragged, or -1 |
+| `mouse_scroll(pos, flags)` | `flags.wheel_y` is +1 for up and -1 for down. `flags.wheel_x` is +1 for right and -1 for left. |
+| `on_resize(size)` | The terminal changed size. A full screen window has already taken the new size, but a window with a fixed size is unchanged. |
+| `on_timer()` | The interval given to `set_timer()` has passed. Other events don't delay the timer. |
+
+The mouse flags also contain `shift`, `ctrl` and `option`, although many terminals keep some of these for themselves.
+
+Sample: [../samples/ansi/mouse.cpp](../samples/ansi/mouse.cpp)
+
+For a lower level interface, `cy::ansi::run()` calls a function with each `event`, and `input_parser` converts the bytes from a terminal into events.
+
+## Threads
+
+Windows and widgets can only be used by the thread running the event loop. Other threads can call:
+
+- `window::post(fn)` to run a function on the event loop, for example to update a widget
+- `window::quit()` and `window::has_quit()`
+- `window::sleep_for(duration)`, which returns early if the window quits
+
+```c++
+std::jthread worker([&] {
+    while (!window.has_quit())
+    {
+        int result = calculate();
+        window.post([&, result] { progress.set_progress(result, 100); });
+    }
+});
+window.run();
+```
+
+Sample: [../samples/ansi/parallel_event_loop.cpp](../samples/ansi/parallel_event_loop.cpp)
+
+## Bitmaps
+
+`draw_bitmap()` draws a `bitmap` in one of these styles:
+
+| Style | Pixels per character | Colours |
+|-------|----------------------|---------|
+| `c_w2x1` | ½ (each pixel is two characters wide) | Exact |
+| `c_1x1` | 1 | Exact |
+| `c_1x2` | 2, using half blocks | Exact |
+| `c_2x2` | 4, using quadrants | Approximate |
+| `c_2x3` | 6, using sextants, which need a font with Unicode 13 | Approximate |
+| `c_2x4` | 8, using Braille | Approximate |
+
+A character only has a foreground and a background colour, so the approximate styles split the pixels in each character into two groups, and use the average colour of each.
+
+`bitmap_size()` gives the size of the bitmap needed to fill an area. Pixels usually aren't square: use `get_cell_aspect()` to find the shape of a character.
+
+Sample: [../samples/ansi/bitmap.cpp](../samples/ansi/bitmap.cpp)
+
+## Platforms
+
+Platform-specific code is in `src/ansi/terminal_posix.cpp` and `src/ansi/terminal_windows.cpp`. Windows needs a console that supports ANSI sequences, such as Windows Terminal.
+
+## Tests
+
+- `ansi_unit_test` doesn't need a terminal.
+- `ansi_terminal_test` runs the event loop in a pseudo-terminal (not on Windows).
+- `ansi_test` is interactive, so isn't run by `ctest`.

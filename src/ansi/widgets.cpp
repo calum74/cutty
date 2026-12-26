@@ -1,5 +1,8 @@
 #include <cutty/ansi/widgets.hpp>
 
+#include <algorithm>
+#include <stdexcept>
+
 namespace ancy = cutty::ansi;
 
 void ancy::draw_box(writer &vp, const style &s, line_style, int x, int y, int w, int h)
@@ -38,7 +41,8 @@ void ancy::draw_progress(writer &vp, const style &s, int x, int y, int w, int va
 {
     character ch;
     ch.style = s;
-    int N = 8 * w * value / max;
+    // Avoid overflowing with large values
+    int N = max > 0 ? static_cast<int>(8LL * w * std::clamp(value, 0, max) / max) : 0;
     for (int i = 0; i < w; i++, N -= 8)
     {
         if (N >= 8)
@@ -202,6 +206,29 @@ const ancy::theme &ancy::default_theme()
 
 void ancy::widget::on_timer()
 {
+}
+
+void ancy::widget::on_resize(size)
+{
+}
+
+ancy::resize_command::resize_command(widget &parent, std::function<void(size)> fn) : widget(&parent), m_function(fn)
+{
+}
+
+void ancy::resize_command::on_resize(size s)
+{
+    m_function(s);
+}
+
+ancy::scroll_command::scroll_command(widget &parent, std::function<void(position, mouse_flags)> fn)
+    : widget(&parent), m_function(fn)
+{
+}
+
+void ancy::scroll_command::mouse_scroll(position p, mouse_flags f)
+{
+    m_function(p, f);
 }
 
 void ancy::widget::set_timer(std::chrono::milliseconds)

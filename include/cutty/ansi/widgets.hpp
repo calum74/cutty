@@ -168,6 +168,26 @@ class text_input : public widget
     bool m_has_focus = false;
 };
 
+class resize_command : public widget
+{
+  public:
+    resize_command(widget &parent, std::function<void(size)>);
+    void on_resize(size) override;
+
+  private:
+    std::function<void(size)> m_function;
+};
+
+class scroll_command : public widget
+{
+  public:
+    scroll_command(widget &parent, std::function<void(position, mouse_flags)>);
+    void mouse_scroll(position, mouse_flags) override;
+
+  private:
+    std::function<void(position, mouse_flags)> m_function;
+};
+
 class timer : public widget
 {
 public:

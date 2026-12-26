@@ -42,9 +42,19 @@ class colour
     /// @param level   A number in the range [0,23]
     static colour grey(std::uint8_t level);
 
+    /// @param r,g,b   Numbers in the range [0,5]
     static colour six_cube(std::uint8_t r, std::uint8_t g, std::uint8_t b);
 
     static colour rgb(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+
+    struct components
+    {
+        std::uint8_t r = 0, g = 0, b = 0;
+    };
+
+    // Returns the approximate RGB values. The actual values of the builtin colours depend
+    // on the terminal, and the default colour is treated as black.
+    components to_components() const;
 
     colour to_six_cube() const;
     colour to_greyscale() const;
