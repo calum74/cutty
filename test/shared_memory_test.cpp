@@ -106,7 +106,32 @@ void test1()
     }
 }
 
+void test_sync()
+{
+    Tmpfile tmp("tmpfile_sync.bin");
+    std::error_code ec;
+    cy::shared_memory m1(tmp.path.string().c_str(), ec, cy::shared_memory::create, 1024);
+    cy::shared_memory m2(tmp.path.string().c_str(), ec, cy::shared_memory::create, 1024);
+    cy::check(m1 && m2);
+
+    // The file has grown
+    m2.resize(ec, 5000);
+    cy::check(!ec);
+    fill(m2);
+    cy::check(m1.size() == 1024);
+    m1.sync(ec);
+    cy::check(!ec);
+    cy::check(m1.size() == 5000);
+    cy::check(((const char *)m1.data())[4999] == 100);
+
+    // There is no file
+    cy::shared_memory empty;
+    empty.sync(ec);
+    cy::check(bool(ec));
+    cy::check(!empty);
+}
+
 int main()
 {
-    return cy::test({empty_shmem, test1});
+    return cy::test({empty_shmem, test1, test_sync});
 }

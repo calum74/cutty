@@ -202,6 +202,16 @@ cy::shared_memory::shared_memory(const char *filename, std::error_code &ec, int 
 
 void cy::shared_memory::sync(std::error_code &ec)
 {
+#if WIN32
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(m_file_handle, &size))
+    {
+        ec = {int(GetLastError()), std::system_category()};
+        close();
+        return;
+    }
+    remap(ec, size.QuadPart);
+#else
     struct stat st;
     if (fstat(m_fd, &st))
     {
@@ -210,6 +220,7 @@ void cy::shared_memory::sync(std::error_code &ec)
         return;
     }
     remap(ec, st.st_size);
+#endif
 }
 
 void cy::shared_memory::remap(std::error_code &ec, size_type mapped_size)
