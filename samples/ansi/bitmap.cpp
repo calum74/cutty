@@ -14,11 +14,12 @@ int main()
         ancy::bitmap_style style;
         int x;
     } samples[] = {{"w2x1", ancy::c_w2x1, 0},  {"1x1", ancy::c_1x1, 22},  {"1x2", ancy::c_1x2, 33},
-                   {"2x2", ancy::c_2x2, 44},   {"2x3", ancy::c_2x3, 55},  {"2x4", ancy::c_2x4, 0}};
+                   {"2x2", ancy::c_2x2, 44},   {"2x3", ancy::c_2x3, 55},  {"2x4", ancy::c_2x4, 0},
+                   {"braille", ancy::c_braille, 11}};
 
     for (auto &sample : samples)
     {
-        bool second_row = sample.style == ancy::c_2x4;
+        bool second_row = sample.style == ancy::c_2x4 || sample.style == ancy::c_braille;
         int y = second_row ? 6 : 0;
         ancy::size cells{sample.style == ancy::c_w2x1 ? 20 : 10, 4};
 

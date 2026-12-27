@@ -170,7 +170,8 @@ Sample: [../samples/ansi/parallel_event_loop.cpp](../samples/ansi/parallel_event
 | `c_1x2` | 2, using half blocks | Exact |
 | `c_2x2` | 4, using quadrants | Approximate |
 | `c_2x3` | 6, using sextants, which need a font with Unicode 13 | Approximate |
-| `c_2x4` | 8, using Braille | Approximate |
+| `c_2x4` | 8, using octants, which need a font or terminal with Unicode 16 | Approximate |
+| `c_braille` | 8, using Braille dots, which don't fill the character | Approximate |
 
 A character only has a foreground and a background colour, so the approximate styles split the pixels in each character into two groups, and use the average colour of each.
 

@@ -191,16 +191,24 @@ void test_bitmaps()
     cy::check_equal(int(ch.ch), 0x2598);
     cy::check(ch.style.fg == red && ch.style.bg == green);
     cy::check_equal(int(draw_mask({2, 3}, 1, ancy::c_2x3).ch), 0x1fb00);
-    cy::check_equal(int(draw_mask({2, 4}, 1, ancy::c_2x4).ch), 0x2801);
+    cy::check_equal(int(draw_mask({2, 4}, 1, ancy::c_2x4).ch), 0x1cea8);
+    cy::check_equal(int(draw_mask({2, 4}, 1, ancy::c_braille).ch), 0x2801);
 
     // The bottom right pixel
     cy::check_equal(int(draw_mask({2, 2}, 8, ancy::c_2x2).ch), 0x2597);
     cy::check_equal(int(draw_mask({2, 3}, 32, ancy::c_2x3).ch), 0x1fb1e);
-    cy::check_equal(int(draw_mask({2, 4}, 128, ancy::c_2x4).ch), 0x2880);
+    cy::check_equal(int(draw_mask({2, 4}, 128, ancy::c_2x4).ch), 0x1cea0);
+    cy::check_equal(int(draw_mask({2, 4}, 128, ancy::c_braille).ch), 0x2880);
 
     // The left and right halves aren't with the other sextants
     cy::check_equal(int(draw_mask({2, 3}, 0b010101, ancy::c_2x3).ch), 0x258c);
     cy::check_equal(int(draw_mask({2, 3}, 0b101010, ancy::c_2x3).ch), 0x2590);
+
+    // Some octants already existed, so the others aren't contiguous
+    cy::check_equal(int(draw_mask({2, 4}, 0b00000100, ancy::c_2x4).ch), 0x1cd00);
+    cy::check_equal(int(draw_mask({2, 4}, 0b00001111, ancy::c_2x4).ch), 0x2580);
+    cy::check_equal(int(draw_mask({2, 4}, 0b01010101, ancy::c_2x4).ch), 0x258c);
+    cy::check_equal(int(draw_mask({2, 4}, 0b11100000, ancy::c_2x4).ch), 0x1cdcb);
 
     // The colours are swapped if most pixels are on
     ch = draw_mask({2, 2}, 7, ancy::c_2x2);
@@ -215,7 +223,8 @@ void test_bitmaps()
 
 void test_bitmap_sizes()
 {
-    for (auto style : {ancy::c_w2x1, ancy::c_1x1, ancy::c_1x2, ancy::c_2x2, ancy::c_2x3, ancy::c_2x4})
+    for (auto style : {ancy::c_w2x1, ancy::c_1x1, ancy::c_1x2, ancy::c_2x2, ancy::c_2x3, ancy::c_2x4,
+                       ancy::c_braille})
     {
         // bitmap_size() exactly fills the area
         recorder r({6, 4});

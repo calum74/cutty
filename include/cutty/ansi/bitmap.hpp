@@ -33,7 +33,8 @@ enum bitmap_style
     // Approximate colours, because each character only has two
     c_2x2,  // 4 pixels per character
     c_2x3,  // 6 pixels per character (needs Unicode 13)
-    c_2x4,  // 8 pixels per character (Braille)
+    c_2x4,  // 8 pixels per character (needs Unicode 16)
+    c_braille, // 8 pixels per character, as dots
 };
 
 // Returns the size of the bitmap that fills the given number of characters
