@@ -57,6 +57,20 @@ include_directories(include)
 
 add_library(cutty
     include/cutty/check.hpp
+    src/ansi/bitmap.cpp
+    src/ansi/button.cpp
+    src/ansi/colour.cpp
+    src/ansi/draw.cpp
+    src/ansi/events.cpp
+    src/ansi/raw.cpp
+    src/ansi/terminal.hpp
+    $<IF:$<BOOL:${WIN32}>,src/ansi/terminal_windows.cpp,src/ansi/terminal_posix.cpp>
+    src/ansi/text_box.cpp
+    src/ansi/text_input.cpp
+    src/ansi/unicode.cpp
+    src/ansi/widgets.cpp
+    src/ansi/window.cpp
+    src/ansi/writer.cpp
     src/check.cpp
     src/cutty.cpp
     src/persist.cpp
@@ -73,6 +87,18 @@ add_library(cutty
 
 link_libraries(cutty)
 
+add_executable(ansi_test test/ansi.cpp)
+add_executable(ansi_unit_test test/ansi_unit.cpp)
+add_executable(ansi_bitmap samples/ansi/bitmap.cpp)
+add_executable(ansi_mouse samples/ansi/mouse.cpp)
+add_executable(ansi_raw samples/ansi/raw.cpp)
+add_executable(ansi_raw_writer samples/ansi/raw_writer.cpp)
+add_executable(ansi_window samples/ansi/window.cpp)
+add_executable(ansi_writer samples/ansi/writer.cpp)
+add_executable(ansi_full_screen samples/ansi/full_screen.cpp)
+add_executable(ansi samples/ansi.cpp)
+add_executable(ansi_event_loop samples/ansi/event_loop.cpp)
+add_executable(ansi_parallel_event_loop samples/ansi/parallel_event_loop.cpp)
 add_executable(approx_sample samples/approx.cpp)
 add_executable(mixins samples/mixins.cpp)
 add_executable(with samples/with.cpp)
@@ -118,6 +144,13 @@ add_executable(unit_sample samples/units.cpp)
 add_executable(test_sample samples/test.cpp)
 add_executable(test_test test/test.cpp)
 
+add_test(ansi_unit_test ansi_unit_test)
+add_test(ansi_bitmap ansi_bitmap)
+add_test(ansi_raw ansi_raw)
+add_test(ansi_raw_writer ansi_raw_writer)
+add_test(ansi_sample ansi)
+add_test(ansi_window ansi_window)
+add_test(ansi_writer ansi_writer)
 add_test(approx approx_sample)
 add_test(mixins mixins)
 add_test(with with)
@@ -162,3 +195,9 @@ add_test(test_test test_test)
 add_test(test_sample test_sample)
 add_test(unit_test unit_test)
 add_test(unit_sample unit_sample)
+
+# Runs the event loop using a pseudo-terminal
+if(UNIX)
+    add_executable(ansi_terminal_test test/ansi_terminal.cpp)
+    add_test(ansi_terminal_test ansi_terminal_test)
+endif()
