@@ -1,6 +1,6 @@
 #include <cutty/ansi/raw.hpp>
-#include <cutty/ansi/writer.hpp>
 #include <cutty/ansi/unicode.hpp>
+#include <cutty/ansi/writer.hpp>
 
 namespace ancy = cutty::ansi;
 
@@ -9,14 +9,26 @@ ancy::raw_writer::raw_writer(std::ostream &os) : os(os), m_position{0, 0}
     enable_ansi_output();
 }
 
-void ancy::raw_writer::text(std::string_view sv)
+void ancy::raw_writer::text(std::string_view str)
 {
-    // TODO: Check SV for special characters
-    os << sv;
+    text(m_style, str);
+}
+
+void ancy::raw_writer::text(const style &s, std::string_view sv)
+{
+    set_terminal_style(s);
     while (!sv.empty())
     {
-        read_utf8(sv);
-        ++m_position.x;
+        auto ch = read_utf8(sv);
+        if (ch == '\n')
+        {
+            endl();
+        }
+        else
+        {
+            write_utf8(ch, os);
+            ++m_position.x;
+        }
     }
 }
 
@@ -30,7 +42,8 @@ void ancy::raw_writer::endl()
 
 void ancy::raw_writer::reset()
 {
-    current_style = {};
+    m_style = {};
+    m_terminal_style = {};
     ansi::reset(os);
 }
 
@@ -63,14 +76,20 @@ void ancy::raw_writer::go_to(position new_position)
 
 void ancy::raw_writer::apply(const ansi::style &new_style)
 {
-    change_style(current_style, new_style, os);
-    current_style = new_style;
+    m_style = new_style;
+    set_terminal_style(new_style);
+}
+
+void ancy::raw_writer::set_terminal_style(const ansi::style &new_style)
+{
+    change_style(m_terminal_style, new_style, os);
+    m_terminal_style = new_style;
 }
 
 void ancy::raw_writer::put(const character &ch)
 {
     m_position.x++;
-    apply(ch.style);
+    set_terminal_style(ch.style);
     write_utf8(ch.ch, os);
 }
 
@@ -84,17 +103,10 @@ ancy::size ancy::raw_writer::dimensions() const
     return get_terminal_size();
 }
 
-
 void ancy::raw_writer::put(const character &ch, position p)
 {
     go_to(p);
     put(ch);
-}
-
-void ancy::raw_writer::text(const style &s, std::string_view str)
-{
-    apply(s);
-    text(str);
 }
 
 ancy::position ancy::raw_writer::current_position() const

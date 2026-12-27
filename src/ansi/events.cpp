@@ -19,6 +19,9 @@ constexpr int ctrl_c = 3;
 // How long to wait to find out if ESC is a key press or the start of a sequence
 constexpr auto escape_timeout = 50ms;
 
+// Pressing ESC twice within this time exits
+constexpr auto double_escape_time = 1s;
+
 // Enables mouse tracking
 class event_mode
 {
@@ -81,6 +84,12 @@ int letter_key(char c)
         return ancy::END;
     case 'H':
         return ancy::HOME;
+    case 'P':
+        return ancy::F1;
+    case 'Q':
+        return ancy::F2;
+    case 'S':
+        return ancy::F4;
     case 'Z':
         return ancy::BACK_TAB;
     default:
@@ -106,6 +115,22 @@ int numbered_key(int n)
         return ancy::PAGE_UP;
     case 6:
         return ancy::PAGE_DOWN;
+    // There are gaps in the numbers
+    case 11:
+    case 12:
+    case 13:
+    case 14:
+    case 15:
+        return ancy::F1 + n - 11;
+    case 17:
+    case 18:
+    case 19:
+    case 20:
+    case 21:
+        return ancy::F6 + n - 17;
+    case 23:
+    case 24:
+        return ancy::F11 + n - 23;
     default:
         return 0;
     }
@@ -259,7 +284,8 @@ void ancy::input_parser::parse(unsigned char c, std::vector<event> &out)
 
     case state::ss3:
         m_state = state::start;
-        if (int key = letter_key(static_cast<char>(c)))
+        // As a CSI sequence, R is the position of the cursor
+        if (int key = c == 'R' ? F3 : letter_key(static_cast<char>(c)))
             out.push_back(make_key(key));
         break;
     }
@@ -337,6 +363,9 @@ void ancy::run(const std::function<event_return(event)> &fn, std::chrono::millis
     auto timer_deadline = clock::now() + timeout;
     auto escape_deadline = clock::now();
 
+    // The two key presses usually arrive separately
+    std::optional<clock::time_point> last_escape;
+
     // Returns true to exit the loop
     auto send_event = [&](const event &e) {
         auto r = fn(e);
@@ -349,16 +378,24 @@ void ancy::run(const std::function<event_return(event)> &fn, std::chrono::millis
     };
 
     auto send_input = [&](const std::vector<event> &events) {
-        bool last_was_escape = false;
         for (auto &e : events)
         {
             if (send_event(e))
                 return true;
 
-            bool is_escape = e.is_key_press() && e.key == ESC;
-            if ((is_escape && last_was_escape) || (e.is_key_press() && e.key == ctrl_c))
+            if (!e.is_key_press())
+                continue;
+            if (e.key == ctrl_c)
                 return true;
-            last_was_escape = is_escape;
+            if (e.key != ESC)
+            {
+                last_escape.reset();
+                continue;
+            }
+            auto now = clock::now();
+            if (last_escape && now - *last_escape < double_escape_time)
+                return true;
+            last_escape = now;
         }
         return false;
     };

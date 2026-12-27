@@ -2,6 +2,7 @@
 #include <cutty/test.hpp>
 
 #include <chrono>
+#include <format>
 #include <thread>
 
 namespace cy = cutty;
@@ -77,7 +78,7 @@ void test_window_writer()
 
     s2.fg = ancy::colour::green;
 
-    draw_box(vp, s2, ancy::line_style::ascii, 10, 2, 10, 3);
+    draw_box(vp, s2, ancy::line_style::ascii, {10, 2}, {10, 3});
 }
 
 void test_progress_bar()
@@ -149,7 +150,7 @@ void test_event_loop()
         {
             if (e.key() == 'x')
             {
-                return ancy::event_return { true };
+                return ancy::event_return{true};
             }
         }
         else if (ancy::mouse_click e{event})
@@ -164,7 +165,7 @@ void test_event_loop()
             vp.text("Mouse moved " + std::to_string(e.pos().x) + "," + std::to_string(e.pos().y) + "  ");
             vp.flush();
         }
-        return ancy::event_return { false };
+        return ancy::event_return{false};
     });
 }
 
@@ -278,31 +279,23 @@ void test_input_box()
     ancy::window w({40, 5});
     ancy::fill_rect(w, {th.text}, {0, 0}, w.dimensions());
 
-    ancy::text_box t1(w, {1,3}, {20,1}, th.text, th, "");
-    ancy::text_input i1(w, {1, 1}, {11, 1}, th.text_input, th.button_normal, th.button_focus, th.disabled_text, "",
-                        "First name", 
-                        [&] { }, [&] { t1.set_text("Your name is " + i1.get_text()); });
+    ancy::text_box t1(w, {1, 3}, {20, 1}, th.text, th, "");
+    ancy::text_input i1(
+        w, {1, 1}, {11, 1}, th, "", "First name", [&] {}, [&] { t1.set_text("Your name is " + i1.get_text()); });
 
-    ancy::text_input i2(w, {15, 1}, {11, 1}, th.text_input, th.button_normal, th.button_focus, th.disabled_text, "",
-                        "Surname", 
-                        [&] { t1.set_text("Your surname is " + i2.get_text()); }, [&] { });
+    ancy::text_input i2(
+        w, {15, 1}, {11, 1}, th, "", "Surname", [&] { t1.set_text("Your surname is " + i2.get_text()); }, [&] {});
 
-    auto update = [&]
-    {
-        t1.set_text(std::format("Name: {} {}", i1.get_text(), i2.get_text()));
-    };
+    auto update = [&] { t1.set_text(std::format("Name: {} {}", i1.get_text(), i2.get_text())); };
 
-    auto check = [&]
-    {
-        t1.set_text("Check passed");
-    };
+    auto check = [&] { t1.set_text("Check passed"); };
 
     i1.on_changed = update;
     i2.on_changed = update;
     i1.on_enter = [&] { w.set_focus(i2); };
 
-    ancy::button check_button(w, {30, 1}, {7,1}, 'C', "Check", th.x_normal, th.x_highlight, check);
-    ancy::button ok(w, {30, 3}, {7,1}, 'O', "Ok", th.x_normal, th.x_highlight, w.quit_action());
+    ancy::button check_button(w, {30, 1}, {7, 1}, 'C', "Check", th.x_normal, th.x_highlight, check);
+    ancy::button ok(w, {30, 3}, {7, 1}, 'O', "Ok", th.x_normal, th.x_highlight, w.quit_action());
 
     i2.on_enter = [&] { w.set_focus(ok); };
 

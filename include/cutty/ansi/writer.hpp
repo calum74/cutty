@@ -15,10 +15,11 @@ class writer
 
     virtual void reset() = 0;
 
-    // Writes the string to the output using the current style
+    // Writes a UTF-8 string to the output using the current style. '\n' is the same as endl().
     virtual void text(std::string_view str) = 0;
 
-    // Writes the string to the current position using the given style
+    // Writes the string to the current position using the given style, without changing the current
+    // style
     virtual void text(const ansi::style &s, std::string_view str) = 0;
 
     // Changes the current style
@@ -33,7 +34,7 @@ class writer
     // Puts a character at the given position
     virtual void put(const character &ch, position p) = 0;
 
-    // Move current position to the next line
+    // Move current position to the start of the next line
     virtual void endl() = 0;
 
     // Output all buffered changes
@@ -42,7 +43,7 @@ class writer
     // Gets the size of the terminal, or the size of the viewport
     virtual size dimensions() const = 0;
 
-    // Gets the current position of the cursor on the screen
+    // Gets the position where the next character will be written
     virtual position current_position() const = 0;
 
     // Hide the cursor
@@ -51,6 +52,7 @@ class writer
     // Shows the cursor at the specified position
     virtual void show_cursor(position) = 0;
 
+    // Shows the cursor at its previous position
     virtual void show_cursor() = 0;
 };
 
@@ -101,8 +103,13 @@ class raw_writer : public writer
   private:
     std::ostream &os;
 
+    void set_terminal_style(const ansi::style &s);
+
+    // The style to use for text
+    ansi::style m_style;
+
     // The current state of the terminal
-    ansi::style current_style;
+    ansi::style m_terminal_style;
 
     // The current x,y of the terminal relative to the initial position
     position m_position;

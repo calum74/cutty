@@ -11,4 +11,4 @@ struct character
     char32_t ch = ' ';
 };
 
-}
+} // namespace cutty::ansi

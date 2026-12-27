@@ -4,38 +4,25 @@
 
 namespace cutty::ansi
 {
-    struct button_style
-    {
-        style normal;
-        style focus;
-    };
+// A set of styles for the widgets. The default values are the same as default_theme().
+struct theme
+{
+    style window{.bg = colour::blue};
+    style title{.fg = colour::white, .bg = colour::blue, .weight = weight::heavy};
+    style text{.fg = colour::white, .bg = colour::blue};
+    style data_text{.fg = colour::yellow, .bg = colour::black};
+    style text_input{.fg = colour::white, .bg = colour::black};
+    style disabled_text{.fg = colour::white, .bg = colour::black, .weight = weight::light};
+    style button_normal{.fg = colour::red, .bg = colour::white};
+    style button_focus{.fg = colour::red, .bg = colour::yellow, .weight = weight::heavy};
+    style x_normal{.fg = colour::white, .bg = colour::red};
+    style x_highlight{.fg = colour::white, .bg = colour::red, .weight = weight::heavy};
+    style status{.fg = colour::blue, .bg = colour::white};
+    style progress{.fg = colour::yellow, .bg = colour::black};
+};
 
-    struct text_box_style
-    {
-        style text;
-        button_style button;
-    };
+const theme &default_theme();
 
-    struct text_input_style
-    {
-    };
-
-    struct theme
-    {
-        // TODO: These defaults don't belong here
-        style window {.bg=colour::blue};
-        style title {.bg=colour::blue};
-        style text {.fg=colour::white, .bg=colour::blue};
-        style data_text {.fg=colour::yellow, .bg=colour::black};
-        style text_input {.fg=colour::white, .bg=colour::black};
-        style button_normal {.fg=colour::red, .bg=colour::white};
-        style button_focus{.fg=colour::red, .bg=colour::yellow, .weight = weight::heavy};
-        style status { .fg=colour::blue, .bg=colour::white};
-        style x_normal { .fg = colour::white, .bg = colour::red };
-        style x_highlight { .fg = colour::white, .bg = colour::red, .weight = weight::heavy };
-        style disabled_text { .weight = weight::light };
-    };
-
-    const theme &default_theme();
-    const theme &ascii_theme();
-}
+// Only uses the terminal's default colours
+const theme &ascii_theme();
+} // namespace cutty::ansi

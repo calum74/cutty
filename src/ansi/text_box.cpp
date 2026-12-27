@@ -1,4 +1,7 @@
+#include <cutty/ansi/unicode.hpp>
 #include <cutty/ansi/widgets.hpp>
+
+#include <algorithm>
 
 namespace ancy = cutty::ansi;
 
@@ -8,6 +11,13 @@ ancy::text_box::text_box(widget &parent, position p, size s, const style &st, co
     set_text(text);
 }
 
+void ancy::text_box::set_text(std::string_view s)
+{
+    m_text = to_utf32(s);
+    m_hidden = 0;
+    redraw();
+}
+
 bool ancy::text_box::has_left_anchor() const
 {
     return m_hidden > 0;
@@ -15,119 +25,85 @@ bool ancy::text_box::has_left_anchor() const
 
 bool ancy::text_box::has_right_anchor() const
 {
-    return m_text.size() > m_size.w + m_hidden;
+    return static_cast<int>(m_text.size()) > m_size.w + m_hidden;
 }
 
 void ancy::text_box::draw(writer &w)
 {
-    character ch{.style = m_style};
+    const auto &anchor_style = m_has_focus ? m_button_focus : m_button_normal;
     for (int i = 0; i < m_size.w; ++i)
     {
-        int j = i + m_hidden;
+        const int j = i + m_hidden;
+        character ch{.style = m_style};
         if (i == 0 && has_left_anchor())
         {
-            ch.style = m_on_left_anchor ? m_button_focus : m_button_normal;
-            ch.ch = '<';
+            ch = {anchor_style, '<'};
         }
         else if (i == m_size.w - 1 && has_right_anchor())
         {
-            ch.style = m_on_right_anchor ? m_button_focus : m_button_normal;
-            ch.ch = '>';
+            ch = {anchor_style, '>'};
         }
-        else if (j >= 0 && j < m_text.size())
+        else if (j < static_cast<int>(m_text.size()))
         {
-            ch.style = m_style;
             ch.ch = m_text[j];
-        }
-        else
-        {
-            ch.style = m_style;
-            ch.ch = ' ';
         }
         w.put(ch, {m_position.x + i, m_position.y});
     }
 
-    if(m_has_focus)
+    if (m_has_focus)
     {
-        w.show_cursor({m_position.x + m_size.w-1, m_position.y});
-    }
-}
-
-void ancy::text_box::key_press(char32_t key)
-{
-    if (key == LEFT || key == '<')
-    {
-        scroll_left();
-    }
-    else if (key == RIGHT || key == '>')
-    {
-        scroll_right();
+        w.show_cursor({m_position.x + m_size.w - 1, m_position.y});
     }
 }
 
 void ancy::text_box::scroll_left()
 {
-    m_hidden -= m_size.w - 2;
-    if (m_hidden < 0)
-        m_hidden = 0; // ???
+    m_hidden = std::max(0, m_hidden - std::max(1, m_size.w - 2));
     redraw();
 }
+
 void ancy::text_box::scroll_right()
 {
-    if(m_hidden + m_size.w - 2 < m_text.size())
+    if (has_right_anchor())
     {
-        m_hidden += m_size.w - 2;
+        // The anchors cover two characters
+        m_hidden += std::max(1, m_size.w - 2);
         redraw();
+    }
+}
+
+bool ancy::text_box::uses_key(char32_t key) const
+{
+    return m_has_focus && (key == LEFT || key == RIGHT || key == '<' || key == '>');
+}
+
+void ancy::text_box::key_press(char32_t key)
+{
+    if (!uses_key(key))
+    {
+        return;
+    }
+    if (key == LEFT || key == '<')
+    {
+        scroll_left();
+    }
+    else
+    {
+        scroll_right();
     }
 }
 
 void ancy::text_box::mouse_click(position p, mouse_flags)
 {
-    auto right = m_position;
-    right.x += m_size.w - 1;
-
+    const position right{m_position.x + m_size.w - 1, m_position.y};
     if (p == right && has_right_anchor())
     {
-        // set_text("abc");
-        // return;
         scroll_right();
     }
     else if (p == m_position && has_left_anchor())
     {
         scroll_left();
     }
-}
-
-#if 0 
-void ancy::text_box::mouse_move(position p, mouse_flags)
-{
-    auto right = m_position;
-    right.x += m_size.w - 1;
-
-    if ((p == m_position) != m_on_left_anchor)
-    {
-        m_on_left_anchor = p == m_position;
-        if (has_left_anchor())
-        {
-            redraw();
-        }
-    }
-    if ((p == right) != m_on_right_anchor)
-    {
-        m_on_right_anchor = p == right;
-        if (has_right_anchor())
-        {
-            redraw();
-        }
-    }
-}
-#endif
-
-void ancy::text_box::set_text(std::string_view s)
-{
-    m_text = s;
-    m_hidden = 0;
-    draw(get_writer());
 }
 
 bool ancy::text_box::can_take_focus()
@@ -137,9 +113,9 @@ bool ancy::text_box::can_take_focus()
 
 void ancy::text_box::grant_focus(bool b)
 {
-    m_has_focus = b;
-    if(m_has_focus)
+    if (b != m_has_focus)
     {
+        m_has_focus = b;
         redraw();
     }
 }

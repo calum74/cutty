@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
+#include <utility>
 
 namespace ancy = cutty::ansi;
 
@@ -13,12 +15,19 @@ ancy::bitmap::bitmap(size s) : m_pixels(s.w * s.h, colour::black), m_size(s)
 
 ancy::colour ancy::bitmap::operator[](position p) const
 {
-    return m_pixels.at(p.x + p.y * m_size.w);
+    return m_pixels[index(p)];
 }
 
 ancy::colour &ancy::bitmap::operator[](position p)
 {
-    return m_pixels.at(p.x + p.y * m_size.w);
+    return m_pixels[index(p)];
+}
+
+std::size_t ancy::bitmap::index(position p) const
+{
+    if (p.x < 0 || p.x >= m_size.w || p.y < 0 || p.y >= m_size.h)
+        throw std::out_of_range("Position is outside of the bitmap");
+    return p.x + std::size_t(p.y) * m_size.w;
 }
 
 ancy::size ancy::bitmap::dims() const
@@ -85,11 +94,11 @@ char32_t octant(int mask)
         char32_t ch;
     };
     static constexpr existing chars[] = {
-        {0x00, ' '},     {0x01, 0x1cea8}, {0x02, 0x1ceab}, {0x03, 0x1fb82}, {0x05, 0x2598},  {0x0a, 0x259d},
-        {0x0f, 0x2580},  {0x14, 0x1fbe6}, {0x28, 0x1fbe7}, {0x3f, 0x1fb85}, {0x40, 0x1cea3}, {0x50, 0x2596},
-        {0x55, 0x258c},  {0x5a, 0x259e},  {0x5f, 0x259b},  {0x80, 0x1cea0}, {0xa0, 0x2597},  {0xa5, 0x259a},
-        {0xaa, 0x2590},  {0xaf, 0x259c},  {0xc0, 0x2582},  {0xf0, 0x2584},  {0xf5, 0x2599},  {0xfa, 0x259f},
-        {0xfc, 0x2586},  {0xff, 0x2588}};
+        {0x00, ' '},    {0x01, 0x1cea8}, {0x02, 0x1ceab}, {0x03, 0x1fb82}, {0x05, 0x2598},  {0x0a, 0x259d},
+        {0x0f, 0x2580}, {0x14, 0x1fbe6}, {0x28, 0x1fbe7}, {0x3f, 0x1fb85}, {0x40, 0x1cea3}, {0x50, 0x2596},
+        {0x55, 0x258c}, {0x5a, 0x259e},  {0x5f, 0x259b},  {0x80, 0x1cea0}, {0xa0, 0x2597},  {0xa5, 0x259a},
+        {0xaa, 0x2590}, {0xaf, 0x259c},  {0xc0, 0x2582},  {0xf0, 0x2584},  {0xf5, 0x2599},  {0xfa, 0x259f},
+        {0xfc, 0x2586}, {0xff, 0x2588}};
 
     char32_t result = 0x1cd00 + mask;
     for (auto &e : chars)
@@ -210,6 +219,12 @@ ancy::character approximate(const pixels &colours, int count, ancy::bitmap_style
     if (mask)
     {
         ch.style.fg = average(colours, count, mask, true);
+        if (ch.style.fg == ancy::colour::terminal_default)
+        {
+            // The default foreground is the colour of text, so only use the default as a background
+            std::swap(ch.style.fg, ch.style.bg);
+            mask ^= (1 << count) - 1;
+        }
         ch.ch = block(mask, style);
     }
     return ch;
@@ -253,6 +268,13 @@ void ancy::draw_bitmap(writer &vp, position p, const bitmap &bm, colour bg, bitm
                 ch.ch = 0x2580; // Top half
                 ch.style.fg = bm[{x, y}];
                 ch.style.bg = y + 1 < h ? bm[{x, y + 1}] : bg;
+                if (ch.style.fg == colour::terminal_default)
+                {
+                    // The default foreground is the colour of text, so only use the default as a
+                    // background
+                    std::swap(ch.style.fg, ch.style.bg);
+                    ch.ch = ch.style.fg == ch.style.bg ? U' ' : 0x2584; // Bottom half
+                }
                 vp.put(ch, target);
                 break;
 

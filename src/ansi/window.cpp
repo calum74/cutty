@@ -4,89 +4,150 @@
 #include <cutty/ansi/window.hpp>
 
 #include <algorithm>
-#include <vector>
-#include <mutex>
-#include <stop_token>
 #include <condition_variable>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <utility>
+#include <vector>
 
 namespace ancy = cutty::ansi;
 
 class ancy::window::impl
 {
-public:
-    impl();
-    impl(size s, std::ostream &os);
+  public:
+    using clock = std::chrono::steady_clock;
 
-    raw_writer m_underlying;
-    position m_position;
-    style m_style;
-    size m_dimensions;
+    // `s` is the size of the window, or nothing for full screen
+    impl(std::optional<size> s, std::ostream &os);
+
     struct viewport_character : character
     {
         bool dirty = false;
     };
+
+    struct child_timer
+    {
+        widget *child; // nullptr for the timer of the window
+        std::chrono::milliseconds interval;
+        clock::time_point deadline;
+    };
+
+    void run_posted();
+    void set_timer(widget *child, std::chrono::milliseconds interval);
+    std::chrono::milliseconds next_timeout() const;
+    child_timer *find_timer(const widget *child);
+    void reset_cursor();
+    bool can_focus() const;
+
+    // Calls a function for each child. The function can add and remove children.
+    void for_each(std::vector<widget *> children, auto &&fn)
+    {
+        // remove_child() clears the pointers. It isn't enough to look for the child in m_children,
+        // because a new widget can have the same address as one that was destroyed.
+        struct iteration
+        {
+            iteration(impl &i, std::vector<widget *> &children) : m_impl(i)
+            {
+                m_impl.m_iterations.push_back(&children);
+            }
+            ~iteration()
+            {
+                m_impl.m_iterations.pop_back();
+            }
+            impl &m_impl;
+        } guard(*this, children);
+
+        for (std::size_t i = 0; i < children.size(); ++i)
+        {
+            if (children[i])
+                fn(*children[i]);
+        }
+    }
+
+    void for_each_child(auto &&fn)
+    {
+        for_each(m_children, fn);
+    }
+
+    std::ostream &m_os;
+    raw_writer m_underlying;
+    const bool m_alt_screen;
+
+    position m_position; // Where the next character is written
+    style m_style;
+    size m_dimensions;
     std::vector<viewport_character> m_data;
     std::vector<int> m_dirty_list;
-    std::vector<widget *> m_children;
-    bool m_alt_screen;
 
+    // Changes to the cursor are displayed by flush()
     bool m_show_cursor;
+    bool m_cursor_visible; // The state of the terminal
     position m_cursor_position;
-    widget *m_focus = 0;
 
-    std::chrono::milliseconds m_timer {0};
+    std::vector<widget *> m_children;
+    std::vector<std::vector<widget *> *> m_iterations; // The calls to for_each() in progress
+    std::vector<child_timer> m_timers;
+    widget *m_focus = nullptr;
 
     std::mutex m_mutex; // Protects m_posted
     std::condition_variable_any m_stop_cond;
     std::stop_source m_quit;
     waker m_waker;
     std::vector<std::function<void()>> m_posted;
-
-    void run_posted();
 };
+
+ancy::window::impl::impl(std::optional<size> s, std::ostream &os)
+    : m_os(os), m_underlying(os), m_alt_screen(!s), m_dimensions(s ? *s : get_terminal_size()),
+      m_data(static_cast<std::size_t>(m_dimensions.w) * m_dimensions.h), m_cursor_visible(true)
+{
+    reset_cursor();
+    if (m_alt_screen)
+    {
+        alternate_screen_on(m_os);
+        wrap_off(m_os);
+
+        // The cursor doesn't move when switching screens
+        m_underlying.clear_screen();
+        m_underlying.hide_cursor();
+        m_cursor_visible = false;
+    }
+    else
+    {
+        // Make space for the window
+        for (int i = 0; i < m_dimensions.h; i++)
+        {
+            m_underlying.endl();
+        }
+    }
+}
+
+// By default, there is no cursor in a full screen window. Otherwise, the cursor is below the window.
+void ancy::window::impl::reset_cursor()
+{
+    m_show_cursor = !m_alt_screen;
+    m_cursor_position = m_alt_screen ? position{0, 0} : position{0, m_dimensions.h};
+}
+
+ancy::window::window() : m_impl(std::make_unique<impl>(std::nullopt, std::cout))
+{
+}
 
 ancy::window::window(size s, std::ostream &os) : m_impl(std::make_unique<impl>(s, os))
 {
 }
 
-ancy::window::impl::impl(size s, std::ostream &os)
-    : m_underlying(os), m_dimensions(s), m_data(s.w * s.h), m_alt_screen(false), m_show_cursor(false)
-{
-    m_dirty_list.reserve(m_data.size());
-    for (int i = 0; i < s.h; i++)
-    {
-        m_underlying.endl();
-    }
-}
-
-ancy::window::window() : m_impl(std::make_unique<impl>())
-{
-}
-
-ancy::window::impl::impl()
-    : m_underlying(std::cout), m_dimensions(get_terminal_size()), m_data(m_dimensions.w * m_dimensions.h),
-      m_alt_screen(true), m_show_cursor(false)
-{
-    // TODO: Tidy up ostream and the rest
-    alternate_screen_on(std::cout);
-    wrap_off(std::cout);
-
-    // The cursor doesn't move when switching screens
-    m_underlying.clear_screen();
-    m_underlying.hide_cursor();
-}
-
 ancy::window::~window()
 {
-    if (!m_impl->m_show_cursor)
+    if (!m_impl->m_cursor_visible)
     {
         m_impl->m_underlying.show_cursor();
     }
 
     if (m_impl->m_alt_screen)
     {
-        wrap_on(std::cout);
-        alternate_screen_off(std::cout);
+        wrap_on(m_impl->m_os);
+        alternate_screen_off(m_impl->m_os);
     }
     else
     {
@@ -97,32 +158,45 @@ ancy::window::~window()
 
 void ancy::window::flush()
 {
-    std::sort(m_impl->m_dirty_list.begin(), m_impl->m_dirty_list.end());
-    for (auto index : m_impl->m_dirty_list)
+    auto &w = m_impl->m_underlying;
+    if (!m_impl->m_dirty_list.empty())
     {
-        auto &c = m_impl->m_data[index];
-        m_impl->m_underlying.go_to({index % m_impl->m_dimensions.w, index / m_impl->m_dimensions.w});
-        m_impl->m_underlying.put(c);
-        c.dirty = false;
-    }
-    m_impl->m_underlying.reset();
-    if (!m_impl->m_alt_screen)
-    {
-        // TODO: Need a location for the cursor...
-        // TODO: Need a cursor style...
-        m_impl->m_underlying.go_to({0, m_impl->m_dimensions.h});
-    }
-    else
-    {
+        // Otherwise the cursor flickers around the screen
+        if (m_impl->m_cursor_visible)
+        {
+            w.hide_cursor();
+            m_impl->m_cursor_visible = false;
+        }
+
+        std::sort(m_impl->m_dirty_list.begin(), m_impl->m_dirty_list.end());
+        for (auto index : m_impl->m_dirty_list)
+        {
+            auto &c = m_impl->m_data[index];
+            w.put(c, {index % m_impl->m_dimensions.w, index / m_impl->m_dimensions.w});
+            c.dirty = false;
+        }
+        m_impl->m_dirty_list.clear();
+        w.reset();
     }
 
     if (m_impl->m_show_cursor)
     {
-        m_impl->m_underlying.go_to(m_impl->m_cursor_position);
+        w.go_to(m_impl->m_cursor_position);
+    }
+    else if (!m_impl->m_alt_screen)
+    {
+        w.go_to({0, m_impl->m_dimensions.h});
     }
 
-    m_impl->m_underlying.flush();
-    m_impl->m_dirty_list.clear();
+    if (m_impl->m_show_cursor != m_impl->m_cursor_visible)
+    {
+        if (m_impl->m_show_cursor)
+            w.show_cursor();
+        else
+            w.hide_cursor();
+        m_impl->m_cursor_visible = m_impl->m_show_cursor;
+    }
+    w.flush();
 }
 
 void ancy::window::put(const character &ch, position p)
@@ -133,7 +207,7 @@ void ancy::window::put(const character &ch, position p)
     }
 
     auto index = p.x + p.y * m_impl->m_dimensions.w;
-    auto &my_char = m_impl->m_data.at(index);
+    auto &my_char = m_impl->m_data[index];
     if (ch.ch != my_char.ch || ch.style != my_char.style)
     {
         my_char.style = ch.style;
@@ -153,14 +227,14 @@ ancy::size ancy::window::dimensions() const
 
 void ancy::window::put(const character &c)
 {
-    put(c, m_position);
-    ++m_position.x;
+    put(c, m_impl->m_position);
+    ++m_impl->m_position.x;
 }
 
 void ancy::window::endl()
 {
-    m_position.y++;
-    m_position.x = 0;
+    m_impl->m_position.y++;
+    m_impl->m_position.x = 0;
 }
 
 void ancy::window::text(std::string_view sv)
@@ -174,19 +248,25 @@ void ancy::window::text(const style &s, std::string_view sv)
     while (!sv.empty())
     {
         ch.ch = read_utf8(sv);
-        put(ch);
+        if (ch.ch == '\n')
+        {
+            endl();
+        }
+        else
+        {
+            put(ch);
+        }
     }
 }
 
 void ancy::window::apply(const style &s)
 {
-   m_impl->m_style = s;
+    m_impl->m_style = s;
 }
 
 void ancy::window::go_to(position p)
 {
-    m_position = p;
-    m_impl->m_underlying.go_to(p);
+    m_impl->m_position = p;
 }
 
 void ancy::window::reset()
@@ -201,14 +281,9 @@ ancy::writer &ancy::window::get_writer()
 
 void ancy::window::add_child(widget &w)
 {
+    // This is called by the constructor of `widget`, so we can't call its virtual functions yet.
+    // run() chooses the initial focus.
     m_impl->m_children.push_back(&w);
-
-    // !! This does not work as add_child is called from the constructor
-    if (w.can_take_focus() && !m_impl->m_focus)
-    {
-        m_impl->m_focus = &w;
-        m_impl->m_focus->grant_focus(true);
-    }
 }
 
 void ancy::window::remove_child(widget &w)
@@ -216,37 +291,31 @@ void ancy::window::remove_child(widget &w)
     if (m_impl->m_focus == &w)
     {
         m_impl->m_focus = nullptr;
+        m_impl->reset_cursor();
     }
-
-    for (auto it = m_impl->m_children.begin(); it != m_impl->m_children.end(); ++it)
+    std::erase(m_impl->m_children, &w);
+    for (auto *children : m_impl->m_iterations)
     {
-        if (*it == &w)
-        {
-           m_impl->m_children.erase(it);
-            return;
-        }
+        std::ranges::replace(*children, &w, static_cast<widget *>(nullptr));
     }
-    // Silently ignore?
+    std::erase_if(m_impl->m_timers, [&](const auto &t) { return t.child == &w; });
+}
+
+void ancy::window::draw(writer &w)
+{
+    m_impl->for_each_child([&](widget &child) { child.draw(w); });
 }
 
 void ancy::window::run()
 {
-    // TODO: Grant focus
-    if(!m_impl->m_focus)
+    if (!m_impl->m_focus)
     {
-        for(auto i : m_impl->m_children)
-        {
-            if(i->can_take_focus())
-            {
-                set_focus(*i);
-                break;
-            }
-        }
+        next_focus();
     }
 
     flush();
-    auto mouse_offset = current_position();
-    ansi::run([this, mouse_offset](const event &e) {
+    auto mouse_offset = m_impl->m_underlying.current_position();
+    auto handle_event = [this, mouse_offset](const event &e) {
         if (ansi::key_press p{e})
         {
             key_press(p.key());
@@ -255,9 +324,9 @@ void ancy::window::run()
         {
             mouse_click(c.pos() + mouse_offset, c.flags());
         }
-        else if (ansi::mouse_release c{e})
+        else if (ansi::mouse_release r{e})
         {
-            mouse_release(c.pos() + mouse_offset, c.flags());
+            mouse_release(r.pos() + mouse_offset, r.flags());
         }
         else if (ansi::mouse_move m{e})
         {
@@ -269,7 +338,7 @@ void ancy::window::run()
         }
         else if (e.is_timer())
         {
-            on_timer();
+            run_timers();
         }
         else if (e.is_resize())
         {
@@ -280,10 +349,12 @@ void ancy::window::run()
             m_impl->run_posted();
         }
         flush();
-        return event_return { has_quit(), m_impl->m_timer };
-    }, m_impl->m_timer, m_impl->m_quit.get_token(), &m_impl->m_waker,
-        // A full screen window knows where the cursor is
-        m_impl->m_alt_screen ? std::optional(mouse_offset + position{1, 1}) : std::nullopt);
+        return event_return{has_quit(), m_impl->next_timeout()};
+    };
+
+    // A full screen window knows where the cursor is
+    auto cursor = m_impl->m_alt_screen ? std::optional(mouse_offset + position{1, 1}) : std::nullopt;
+    ansi::run(handle_event, m_impl->next_timeout(), m_impl->m_quit.get_token(), &m_impl->m_waker, cursor);
 
     // The user can also exit using ^C, so tell any other threads to finish
     m_impl->m_quit.request_stop();
@@ -291,60 +362,43 @@ void ancy::window::run()
 
 void ancy::window::key_press(char32_t ch)
 {
-    if (m_impl->m_focus)
+    if (m_impl->m_focus && m_impl->m_focus->uses_key(ch))
     {
-        if(ch == UP || ch == BACK_TAB)
-        {
-            prev_focus();
-        }
-        else if(ch == '\t' || ch == DOWN)
-        {
-            next_focus();
-        }
-        else
-        {
-            m_impl->m_focus->key_press(ch);
-        }
+        m_impl->m_focus->key_press(ch);
+    }
+    else if ((ch == UP || ch == BACK_TAB) && m_impl->can_focus())
+    {
+        prev_focus();
+    }
+    else if ((ch == DOWN || ch == TAB) && m_impl->can_focus())
+    {
+        next_focus();
     }
     else
     {
-        for (auto *child : m_impl->m_children)
-        {
-            child->key_press(ch);
-        }
+        // Shortcuts work whichever widget has the focus
+        m_impl->for_each_child([&](widget &child) { child.key_press(ch); });
     }
 }
 
 void ancy::window::mouse_click(position p, mouse_flags f)
 {
-    for (auto *child : m_impl->m_children)
-    {
-        child->mouse_click(p, f);
-    }
+    m_impl->for_each_child([&](widget &child) { child.mouse_click(p, f); });
 }
 
 void ancy::window::mouse_release(position p, mouse_flags f)
 {
-    for (auto *child : m_impl->m_children)
-    {
-        child->mouse_release(p, f);
-    }
+    m_impl->for_each_child([&](widget &child) { child.mouse_release(p, f); });
 }
 
 void ancy::window::mouse_move(position p, mouse_flags f)
 {
-    for (auto *child : m_impl->m_children)
-    {
-        child->mouse_move(p, f);
-    }
+    m_impl->for_each_child([&](widget &child) { child.mouse_move(p, f); });
 }
 
 void ancy::window::mouse_scroll(position p, mouse_flags f)
 {
-    for (auto *child : m_impl->m_children)
-    {
-        child->mouse_scroll(p, f);
-    }
+    m_impl->for_each_child([&](widget &child) { child.mouse_scroll(p, f); });
 }
 
 void ancy::window::quit()
@@ -360,35 +414,28 @@ std::function<void()> ancy::window::quit_action()
 
 ancy::position ancy::window::current_position() const
 {
-    return m_impl->m_underlying.current_position();
+    return m_impl->m_position;
 }
 
 void ancy::window::show_cursor()
 {
-    if (!m_impl->m_show_cursor)
-    {
-        m_impl->m_underlying.show_cursor();
-        m_impl->m_show_cursor = true;
-    }
+    m_impl->m_show_cursor = true;
 }
 
 void ancy::window::show_cursor(position p)
 {
-    if (!m_impl->m_show_cursor)
-    {
-        m_impl->m_underlying.show_cursor(p);
-        m_impl->m_show_cursor = true;
-    }
+    m_impl->m_show_cursor = true;
     m_impl->m_cursor_position = p;
 }
 
 void ancy::window::hide_cursor()
 {
-    if (m_impl->m_show_cursor)
-    {
-        m_impl->m_underlying.hide_cursor();
-        m_impl->m_show_cursor = false;
-    }
+    m_impl->m_show_cursor = false;
+}
+
+bool ancy::window::impl::can_focus() const
+{
+    return std::ranges::any_of(m_children, [](widget *w) { return w->can_take_focus(); });
 }
 
 void ancy::window::set_focus(widget &child)
@@ -397,34 +444,27 @@ void ancy::window::set_focus(widget &child)
     {
         return;
     }
-    else if (m_impl->m_focus)
+    if (m_impl->m_focus)
     {
         m_impl->m_focus->grant_focus(false);
+        m_impl->reset_cursor();
     }
     m_impl->m_focus = &child;
-    m_impl->m_focus->grant_focus(true);
+    child.grant_focus(true);
 }
 
 void ancy::window::next_focus()
 {
-    for(auto c : m_impl->m_children)
+    // Start after the current widget, and wrap around to it
+    const auto &children = m_impl->m_children;
+    const auto count = children.size();
+    const auto start = std::ranges::find(children, m_impl->m_focus) - children.begin();
+    for (std::size_t i = 1; i <= count + 1; ++i)
     {
-        if(m_impl->m_focus ==c)
+        const auto index = (start + i) % (count + 1);
+        if (index < count && children[index]->can_take_focus())
         {
-            c->grant_focus(false);
-            m_impl->m_focus = nullptr;
-        }
-        else if(!m_impl->m_focus && c->can_take_focus())
-        {
-            set_focus(*c);
-            return;
-        }
-    }
-    for(auto c : m_impl->m_children)
-    {
-        if(c->can_take_focus())
-        {
-            set_focus(*c);
+            set_focus(*children[index]);
             return;
         }
     }
@@ -432,53 +472,99 @@ void ancy::window::next_focus()
 
 void ancy::window::prev_focus()
 {
-    widget * last_widget = nullptr;
-    for(auto *w : m_impl->m_children)
+    const auto &children = m_impl->m_children;
+    const auto count = children.size();
+    const auto start = std::ranges::find(children, m_impl->m_focus) - children.begin();
+    for (std::size_t i = 1; i <= count + 1; ++i)
     {
-        if(w->can_take_focus())
+        const auto index = (start + count + 1 - i) % (count + 1);
+        if (index < count && children[index]->can_take_focus())
         {
-            last_widget = w;
-        }
-    }
-
-    if(!last_widget)
-    {
-        return;
-    }
-
-    if(!m_impl->m_focus)
-    {
-        set_focus(*last_widget);
-        return;
-    }
-
-    for(auto *w : m_impl->m_children)
-    {
-        if(w == m_impl->m_focus)
-        {
-            set_focus(*last_widget);
+            set_focus(*children[index]);
             return;
-        }
-
-        if(w->can_take_focus())
-        {
-            last_widget = w;
         }
     }
 }
 
-void ancy::window::set_timer(std::chrono::milliseconds ms)
+void ancy::window::set_timer(std::chrono::milliseconds interval)
 {
-    m_impl->m_timer = ms;
-    // TODO: Activate threads maybe
+    m_impl->set_timer(nullptr, interval);
+}
+
+void ancy::window::set_child_timer(widget &child, std::chrono::milliseconds interval)
+{
+    m_impl->set_timer(&child, interval);
 }
 
 void ancy::window::on_timer()
 {
-    for(auto i : m_impl->m_children)
+    // Widgets with their own timers are called separately
+    m_impl->for_each_child([&](widget &child) {
+        if (!m_impl->find_timer(&child))
+            child.on_timer();
+    });
+}
+
+void ancy::window::run_timers()
+{
+    // Timers can be changed or removed by on_timer(), so find out which ones to call first
+    const auto now = impl::clock::now();
+    std::vector<widget *> ready;
+    bool window_ready = false;
+    for (auto &t : m_impl->m_timers)
     {
-        i->on_timer();
+        if (t.interval.count() > 0 && t.deadline <= now)
+        {
+            t.deadline = now + t.interval;
+            if (t.child)
+                ready.push_back(t.child);
+            else
+                window_ready = true;
+        }
     }
+
+    m_impl->for_each(std::move(ready), [&](widget &child) {
+        // It could have been stopped by a previous timer
+        if (m_impl->find_timer(&child)->interval.count() > 0)
+            child.on_timer();
+    });
+    if (window_ready)
+    {
+        on_timer();
+    }
+}
+
+ancy::window::impl::child_timer *ancy::window::impl::find_timer(const widget *child)
+{
+    auto it = std::ranges::find(m_timers, child, &child_timer::child);
+    return it == m_timers.end() ? nullptr : &*it;
+}
+
+void ancy::window::impl::set_timer(widget *child, std::chrono::milliseconds interval)
+{
+    // Keep stopped timers, to remember that the widget has its own
+    const child_timer timer{child, interval, clock::now() + interval};
+    if (auto *t = find_timer(child))
+        *t = timer;
+    else
+        m_timers.push_back(timer);
+}
+
+// The time until the next timer, or 0 if there isn't one
+std::chrono::milliseconds ancy::window::impl::next_timeout() const
+{
+    using std::chrono::milliseconds;
+    milliseconds result{0};
+    const auto now = clock::now();
+    for (auto &t : m_timers)
+    {
+        if (t.interval.count() > 0)
+        {
+            auto remaining = std::max(milliseconds(1), std::chrono::ceil<milliseconds>(t.deadline - now));
+            result = result.count() ? std::min(result, remaining) : remaining;
+        }
+    }
+    return result;
 }
 
 bool ancy::window::has_quit() const
@@ -523,7 +609,7 @@ void ancy::window::on_resize(size new_size)
         auto old_data = std::move(m_impl->m_data);
 
         m_impl->m_dimensions = new_size;
-        m_impl->m_data.assign(new_size.w * new_size.h, {});
+        m_impl->m_data.assign(static_cast<std::size_t>(new_size.w) * new_size.h, {});
         m_impl->m_dirty_list.clear();
 
         // Terminals can move the existing text, so start again
@@ -537,8 +623,5 @@ void ancy::window::on_resize(size new_size)
         }
     }
 
-    for (auto *child : m_impl->m_children)
-    {
-        child->on_resize(new_size);
-    }
+    m_impl->for_each_child([&](widget &child) { child.on_resize(new_size); });
 }

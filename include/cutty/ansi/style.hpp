@@ -5,34 +5,33 @@
 namespace cutty::ansi
 {
 
-    enum class weight
-    {
-        normal,
-        heavy,
-        light,
-    };
+enum class weight
+{
+    normal,
+    heavy,
+    light,
+};
 
-    enum class blink
-    {
-        none,
-        slow,
-        fast
-    };
+enum class blink
+{
+    none,
+    slow,
+    fast
+};
 
-    enum class underline
-    {
-        none,
-        single_line,
-        double_line
-    };
+enum class underline
+{
+    none,
+    single_line,
+    double_line
+};
 
-    enum class frame
-    {
-        none,
-        boxed,
-        encircled,
-    };
-
+enum class frame
+{
+    none,
+    boxed,
+    encircled,
+};
 
 struct style
 {
@@ -47,6 +46,9 @@ struct style
     ansi::frame frame = ansi::frame::none;
     bool strikethrough = false;
     bool overline = false;
+    bool italic = false;
+    bool reverse = false; // Swaps the foreground and background colours
+    bool conceal = false;
 
     bool operator==(const style &) const = default;
 };

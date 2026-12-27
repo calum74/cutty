@@ -47,8 +47,7 @@ class console_output
         {
             m_old_code_page = GetConsoleOutputCP();
             SetConsoleOutputCP(CP_UTF8);
-            SetConsoleMode(output_handle(),
-                           m_old_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            SetConsoleMode(output_handle(), m_old_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
         }
     }
 

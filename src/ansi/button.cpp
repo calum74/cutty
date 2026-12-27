@@ -1,45 +1,86 @@
+#include <cutty/ansi/unicode.hpp>
 #include <cutty/ansi/widgets.hpp>
+
+#include <algorithm>
+#include <utility>
 
 namespace ancy = cutty::ansi;
 
-ancy::button::button(widget &parent, position p, size s, char32_t key, std::string text, const style &normal,
-                     const style &selected, std::function<void()> action)
-    : widget(parent, p, s), m_key(key), m_normal(normal), m_selected(selected), m_action(action)
+namespace
+{
+char32_t to_lower(char32_t c)
+{
+    return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+}
+} // namespace
+
+ancy::button::button(widget &parent, position p, size s, char32_t hotkey, std::string_view text, const style &normal,
+                     const style &focus, std::function<void()> action)
+    : widget(parent, p, s), m_key(to_lower(hotkey)), m_normal(normal), m_focus(focus), m_action(std::move(action))
 {
     set_text(text);
 }
 
-void ancy::button::set_text(std::string text)
+void ancy::button::set_text(std::string_view text)
 {
-    m_text = std::move(text);
-    draw(get_writer());
+    m_text = to_utf32(text);
+    redraw();
 }
 
 void ancy::button::draw(writer &w)
 {
-    int left_padding = (m_size.w - m_text.size()) / 2;
-    character c{.style = (m_focus)? m_selected : m_normal};
-    for (int j = 0; j < m_size.h; ++j)
+    const int length = static_cast<int>(m_text.size());
+    const int left = std::max(0, (m_size.w - length) / 2);
+    const int middle = (m_size.h - 1) / 2;
+
+    // Underline the first letter that matches the hotkey
+    int hotkey = -1;
+    for (int i = 0; m_key && i < length && hotkey < 0; ++i)
     {
-        for (int i = 0; i < m_size.w; ++i)
+        if (to_lower(m_text[i]) == m_key)
+            hotkey = i;
+    }
+
+    const auto &style = m_has_focus ? m_focus : m_normal;
+    for (int y = 0; y < m_size.h; ++y)
+    {
+        for (int x = 0; x < m_size.w; ++x)
         {
-            int k = i - left_padding;
-            c.ch = k >= 0 && k < m_text.size() ? m_text[k] : ' ';
-            c.style.underline = std::tolower(c.ch) == m_key ? underline::single_line : underline::none;
-            w.put(c, {m_position.x + i, m_position.y + j});
+            character c{.style = style};
+            const int i = x - left;
+            if (y == middle && i >= 0 && i < length)
+            {
+                c.ch = m_text[i];
+                if (i == hotkey)
+                    c.style.underline = underline::single_line;
+            }
+            w.put(c, {m_position.x + x, m_position.y + y});
         }
     }
 
-    if(m_focus)
+    if (m_has_focus)
     {
-        w.show_cursor(m_position);
-//         w.hide_cursor();
+        w.show_cursor({m_position.x, m_position.y + middle});
     }
 }
 
 void ancy::button::key_press(char32_t k)
 {
-    if (k == m_key || (k == ENTER && m_focus))
+    if ((m_key && to_lower(k) == m_key) || uses_key(k))
+    {
+        if (m_action)
+            m_action();
+    }
+}
+
+bool ancy::button::uses_key(char32_t k) const
+{
+    return m_has_focus && (k == ENTER || k == ' ');
+}
+
+void ancy::button::mouse_click(position p, mouse_flags f)
+{
+    if (f.button == 0 && mouse_hit(p) && m_action)
     {
         m_action();
     }
@@ -50,24 +91,11 @@ bool ancy::button::can_take_focus()
     return true;
 }
 
-bool ancy::widget::mouse_hit(position p) const
-{
-    return p.x >= m_position.x && p.x < m_position.x + m_size.w && p.y >= m_position.y && p.y < m_position.y + m_size.h;
-}
-
-void ancy::button::mouse_click(position p, mouse_flags m)
-{
-    if (mouse_hit(p))
-    {
-        m_action();
-    }
-}
-
 void ancy::button::grant_focus(bool f)
 {
-    if (f != m_focus)
+    if (f != m_has_focus)
     {
-        m_focus = f;
-        draw(get_writer());
+        m_has_focus = f;
+        redraw();
     }
 }

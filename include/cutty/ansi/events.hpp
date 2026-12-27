@@ -2,8 +2,8 @@
 
 #include <cutty/ansi/common.hpp>
 
-#include <functional>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -69,17 +69,18 @@ struct mouse_flags
 
 class key_press
 {
-public:
+  public:
     key_press(const event &e);
     explicit operator bool() const;
     int key() const;
-private:
+
+  private:
     int m_key;
 };
 
 class mouse_event
 {
-public:
+  public:
     mouse_event(mouse_flags flags, position p);
 
     position pos() const;
@@ -91,40 +92,38 @@ public:
 
     mouse_flags flags() const;
 
-protected:
+  protected:
     mouse_flags m_flags;
     position m_position;
 };
 
 class mouse_click : public mouse_event
 {
-public:
+  public:
     mouse_click(const event &e);
 };
 
 class mouse_release : public mouse_event
 {
-public:
-    mouse_release(const event&e);
+  public:
+    mouse_release(const event &e);
 };
 
 class mouse_move : public mouse_event
 {
-public:
+  public:
     mouse_move(const event &e);
 };
 
 class mouse_scroll : public mouse_event
 {
-public:
+  public:
     mouse_scroll(const event &e);
 };
-
 
 enum key
 {
     TAB = '\t',
-    // RET = 13,
     ENTER = '\r',
     ESC = 27,
     BACKSPACE = 127,
@@ -140,9 +139,20 @@ enum key
     PAGE_DOWN,
     INSERT,
     DEL,
-    BACK_TAB
+    BACK_TAB,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12
 };
-
 
 struct event_return
 {
@@ -207,7 +217,7 @@ class input_parser
 };
 
 // Runs an event loop until `fn` returns exit = true, `stop` is requested, the
-// input closes, or the user presses ^C or ESC twice.
+// input closes, or the user presses ^C, or ESC twice within a second.
 //
 // `timeout` is the interval between timer events, or 0 for no timer. Other events
 // do not delay the timer.

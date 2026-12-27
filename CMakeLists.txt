@@ -59,6 +59,8 @@ add_library(cutty
     include/cutty/check.hpp
     src/ansi/bitmap.cpp
     src/ansi/button.cpp
+    src/ansi/colour.cpp
+    src/ansi/draw.cpp
     src/ansi/events.cpp
     src/ansi/raw.cpp
     src/ansi/terminal.hpp
@@ -69,7 +71,6 @@ add_library(cutty
     src/ansi/widgets.cpp
     src/ansi/window.cpp
     src/ansi/writer.cpp
-    src/ansi.cpp
     src/check.cpp
     src/cutty.cpp
     src/persist.cpp
@@ -82,8 +83,7 @@ add_library(cutty
     src/dynamic/functions.cpp
     src/dynamic/reference.cpp
     src/dynamic/types.cpp
-    src/dynamic/types2.cpp
-    src/ansi/colour.cpp)
+    src/dynamic/types2.cpp)
 
 link_libraries(cutty)
 
@@ -94,6 +94,7 @@ add_executable(ansi_mouse samples/ansi/mouse.cpp)
 add_executable(ansi_raw samples/ansi/raw.cpp)
 add_executable(ansi_raw_writer samples/ansi/raw_writer.cpp)
 add_executable(ansi_window samples/ansi/window.cpp)
+add_executable(ansi_writer samples/ansi/writer.cpp)
 add_executable(ansi_full_screen samples/ansi/full_screen.cpp)
 add_executable(ansi samples/ansi.cpp)
 add_executable(ansi_event_loop samples/ansi/event_loop.cpp)
@@ -146,8 +147,10 @@ add_executable(test_test test/test.cpp)
 add_test(ansi_unit_test ansi_unit_test)
 add_test(ansi_bitmap ansi_bitmap)
 add_test(ansi_raw ansi_raw)
+add_test(ansi_raw_writer ansi_raw_writer)
+add_test(ansi_sample ansi)
 add_test(ansi_window ansi_window)
-add_test(ansi_full_screen ansi_full_screen)
+add_test(ansi_writer ansi_writer)
 add_test(approx approx_sample)
 add_test(mixins mixins)
 add_test(with with)

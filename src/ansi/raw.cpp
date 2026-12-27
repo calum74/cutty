@@ -68,14 +68,14 @@ void ancy::change_style(const style &old_style, const style &new_style, std::ost
         sgr_bg(new_style.bg, os);
     }
 
-    if(new_style.underline != old_style.underline)
+    if (new_style.underline != old_style.underline)
     {
         next();
-        if(new_style.underline == underline::single_line)
+        if (new_style.underline == underline::single_line)
         {
             sgr_apply(sgr_style::underline, os);
         }
-        else if(new_style.underline == underline::double_line)
+        else if (new_style.underline == underline::double_line)
         {
             sgr_apply(sgr_style::double_underline, os);
         }
@@ -84,6 +84,38 @@ void ancy::change_style(const style &old_style, const style &new_style, std::ost
             sgr_apply(sgr_style::no_underline, os);
         }
     }
+
+    if (new_style.blink != old_style.blink)
+    {
+        next();
+        sgr_apply(new_style.blink == blink::slow   ? sgr_style::slow_blink
+                  : new_style.blink == blink::fast ? sgr_style::rapid_blink
+                                                   : sgr_style::no_blink,
+                  os);
+    }
+
+    if (new_style.frame != old_style.frame)
+    {
+        next();
+        sgr_apply(new_style.frame == frame::boxed       ? sgr_style::frame
+                  : new_style.frame == frame::encircled ? sgr_style::round_frame
+                                                        : sgr_style::no_frame,
+                  os);
+    }
+
+    auto change_flag = [&](bool old_value, bool new_value, sgr_style on, sgr_style off) {
+        if (new_value != old_value)
+        {
+            next();
+            sgr_apply(new_value ? on : off, os);
+        }
+    };
+    change_flag(old_style.strikethrough, new_style.strikethrough, sgr_style::strikethrough,
+                sgr_style::no_strikethrough);
+    change_flag(old_style.overline, new_style.overline, sgr_style::overline, sgr_style::no_overline);
+    change_flag(old_style.italic, new_style.italic, sgr_style::italic, sgr_style::no_italic);
+    change_flag(old_style.reverse, new_style.reverse, sgr_style::reverse, sgr_style::no_reverse);
+    change_flag(old_style.conceal, new_style.conceal, sgr_style::conceal, sgr_style::no_conceal);
 
     if (output)
     {
@@ -95,7 +127,6 @@ void ancy::start_of_line(std::ostream &os)
 {
     os << '\r';
 }
-
 
 void ancy::up(std::ostream &os)
 {
@@ -140,7 +171,6 @@ void ancy::right(int n, std::ostream &os)
 // x = column (1-based), y = row (1-based)
 void ancy::move_to_absolute(position p, std::ostream &os)
 {
-    // ?? Is this the right way round ??
     os << "\x1b[" << p.y << ";" << p.x << "H";
 }
 
@@ -160,6 +190,32 @@ void ancy::clear_screen(std::ostream &os)
     os << "\x1b[2J";
 }
 
+void ancy::clear_line(std::ostream &os)
+{
+    os << "\x1b[2K";
+}
+
+void ancy::clear_to_end_of_line(std::ostream &os)
+{
+    os << "\x1b[K";
+}
+
+void ancy::save_cursor(std::ostream &os)
+{
+    os << "\x1b"
+          "7";
+}
+
+void ancy::restore_cursor(std::ostream &os)
+{
+    os << "\x1b"
+          "8";
+}
+
+void ancy::set_cursor(cursor_style s, std::ostream &os)
+{
+    os << "\x1b[" << static_cast<int>(s) << " q";
+}
 
 void ancy::apply(sgr_style s, std::ostream &os)
 {
@@ -250,14 +306,4 @@ void ancy::alternate_screen_on(std::ostream &os)
 void ancy::alternate_screen_off(std::ostream &os)
 {
     os << "\x1b[?1049l";
-}
-
-ancy::position ancy::operator-(position lhs, position rhs)
-{
-    return {lhs.x-rhs.x, lhs.y-rhs.y};
-}
-
-ancy::position ancy::operator+(position lhs, position rhs)
-{
-    return {lhs.x+rhs.x, lhs.y+rhs.y};
 }

@@ -1,6 +1,9 @@
 #include <cutty/ansi/raw.hpp>
-#include <cutty/test.hpp>
+
+#include <format>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 namespace ancy = cutty::ansi;
 
@@ -115,7 +118,7 @@ int main()
     std::cout << "not concealed\n";
 
     // 3. Styles
-    // Styles offer a more encapsulated way to describe a 
+    // Styles offer a more encapsulated way to describe the appearance of text
 
     ancy::reset(os);
 
@@ -138,7 +141,7 @@ int main()
     // Move up one line
     ancy::up(os);
     os << "D";
-    // Move up 3 lines, left 1 line
+    // Move up 3 lines, left 1 character
     ancy::up(3, os);
     ancy::left(os);
     os << "A";
@@ -154,7 +157,7 @@ int main()
         auto ts = ancy::get_terminal_size();
         std::cout << "Your terminal is " << ts.w << " x " << ts.h << " characters\n";
     }
-    catch(std::runtime_error&)
+    catch (std::runtime_error &)
     {
         std::cout << "Could not get terminal size - probably not running in a terminal\n";
     }

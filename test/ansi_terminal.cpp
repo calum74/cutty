@@ -62,7 +62,10 @@ class fake_terminal
 
     void set_size(unsigned short w, unsigned short h)
     {
-        winsize ws{.ws_row = h, .ws_col = w, .ws_xpixel = static_cast<unsigned short>(w * 10), .ws_ypixel = static_cast<unsigned short>(h * 25)};
+        winsize ws{.ws_row = h,
+                   .ws_col = w,
+                   .ws_xpixel = static_cast<unsigned short>(w * 10),
+                   .ws_ypixel = static_cast<unsigned short>(h * 25)};
         ioctl(m_terminal, TIOCSWINSZ, &ws);
     }
 
@@ -291,9 +294,85 @@ void test_closed_input()
     close(null);
 }
 
+void test_independent_timers()
+{
+    watchdog w;
+    fake_terminal terminal;
+    ancy::window window({10, 2});
+    int fast = 0, slow = 0, never = 0;
+    ancy::timer t1(window, [&] { ++fast; });
+    ancy::timer t2(window, [&] {
+        if (++slow == 2)
+            window.quit();
+    });
+    ancy::timer t3(window, [&] { ++never; });
+    ancy::timer t4(window, [&] { ++never; });
+    t1.set_timer(20ms);
+    t2.set_timer(150ms);
+    t3.set_timer(10ms);
+    t3.set_timer(0ms); // Stopped
+    window.run();
+    cy::check_equal(slow, 2);
+    cy::check(fast > slow);
+    cy::check_equal(never, 0);
+}
+
+void test_window_timer()
+{
+    // The timer of the window is sent to widgets that don't have their own
+    struct counter : ancy::widget
+    {
+        explicit counter(ancy::window &w) : widget(&w), m_window(w)
+        {
+        }
+        void on_timer() override
+        {
+            if (++count == 3)
+                m_window.quit();
+        }
+        ancy::window &m_window;
+        int count = 0;
+    };
+
+    watchdog w;
+    fake_terminal terminal;
+    ancy::window window({10, 2});
+    counter c(window);
+    int other = 0;
+    ancy::timer t(window, [&] { ++other; });
+    t.set_timer(10s);
+    window.set_timer(20ms);
+    window.run();
+    cy::check_equal(c.count, 3);
+    cy::check_equal(other, 0);
+}
+
+void test_escape_twice()
+{
+    // At the speed of a person, so they aren't read together
+    watchdog w;
+    fake_terminal terminal;
+    std::jthread sender([&] {
+        std::this_thread::sleep_for(200ms);
+        for (auto str : {"\x1b", "a", "\x1b", "\x1b"})
+        {
+            terminal.send(str);
+            std::this_thread::sleep_for(150ms);
+        }
+    });
+    std::vector<int> keys;
+    ancy::run([&](const ancy::event &e) {
+        if (e.is_key_press())
+            keys.push_back(e.key);
+        return ancy::event_return{};
+    });
+    cy::check(keys == std::vector<int>{ancy::ESC, 'a', ancy::ESC, ancy::ESC});
+}
+
 int main(int argc, const char *argv[])
 {
     return cy::test(argc, argv,
                     {test_input, test_timer_is_not_delayed, test_resize, test_post, test_quit_from_thread,
-                     test_interrupt_stops_threads,                     test_closed_input});
+                     test_interrupt_stops_threads, test_closed_input, test_independent_timers, test_window_timer,
+                     test_escape_twice});
 }
